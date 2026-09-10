@@ -1,0 +1,20 @@
+{
+  "name": "ttc-automation-bot",
+  "version": "1.0.0",
+  "description": "Bot tự động làm nhiệm vụ Facebook trên tuongtaccheo.com",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "start:bg": "TTC_BACKGROUND=1 node src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true,
+  "dependencies": {
+    "ghost-cursor": "^1.4.1",
+    "puppeteer": "^24.2.0",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
+  }
+}
