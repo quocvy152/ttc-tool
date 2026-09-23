@@ -33,18 +33,63 @@ function selectorForAction(action) {
 async function probeSocialPageState(page, action) {
   return page.evaluate((act) => {
     const url = location.href || '';
-    const text = (document.body && document.body.innerText) || '';
-    const title = document.title || '';
+    const normalize = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
     if (/checkpoint|\/login|recover/i.test(url)) {
       return { kind: 'blocked', detail: 'checkpoint_or_login' };
     }
 
-    // Chỉ các câu lỗi rõ ràng của Facebook (không dùng "went wrong" chung chung)
-    const brokenRe =
-      /This content isn't available right now|Sorry, this content isn't available|Content Not Found|Page Not Found|Trang này không khả dụng|Nội dung này hiện không khả dụng|Không tìm thấy trang|The link you followed may be broken|liên kết bạn theo dõi có thể bị hỏng|This profile isn't available|profile isn't available/i;
-    if (brokenRe.test(text) || brokenRe.test(title)) {
-      return { kind: 'broken', detail: 'content_unavailable' };
+    /**
+     * Link lỗi: nhận diện theo DOM (giống Follow), không scan cả body.innerText
+     * (tránh false positive). Từ trang thật:
+     * - h2 + span: "Bạn hiện không xem được nội dung này"
+     * - a[aria-label="Đi đến Bảng feed"]
+     */
+    const unavailableHeadings = [
+      'Bạn hiện không xem được nội dung này',
+      "This content isn't available right now",
+      "Sorry, this content isn't available",
+      "You can't see this content",
+      'You currently cannot view this content',
+      'Trang này không khả dụng',
+      'Nội dung này hiện không khả dụng',
+      "This profile isn't available",
+      "This page isn't available",
+    ];
+    const feedCtaLabels = [
+      'Đi đến Bảng feed',
+      'Go to Feed',
+      'Go to News Feed',
+    ];
+
+    const headingEls = document.querySelectorAll(
+      'h1, h2, h3, [role="heading"]'
+    );
+    for (const el of headingEls) {
+      const t = normalize(el.innerText || el.textContent);
+      if (!t) continue;
+      if (unavailableHeadings.some((h) => t === h || t.startsWith(h))) {
+        return { kind: 'broken', detail: 'content_unavailable' };
+      }
+    }
+
+    const ctaEls = document.querySelectorAll(
+      'a[aria-label], [role="link"][aria-label], [role="button"][aria-label], button[aria-label]'
+    );
+    for (const el of ctaEls) {
+      const aria = normalize(el.getAttribute('aria-label'));
+      if (feedCtaLabels.some((label) => aria === label)) {
+        return { kind: 'broken', detail: 'content_unavailable' };
+      }
+    }
+
+    // Fallback: span/text chính xác trong vùng CTA (khi thiếu aria-label)
+    const textNodes = document.querySelectorAll('a span, [role="link"] span, [role="button"] span');
+    for (const el of textNodes) {
+      const t = normalize(el.innerText || el.textContent);
+      if (feedCtaLabels.some((label) => t === label)) {
+        return { kind: 'broken', detail: 'content_unavailable' };
+      }
     }
 
     const actionButtons = Array.from(
@@ -158,8 +203,8 @@ async function performSocialAction(page, action) {
     };
   }
 
-  const probeMs = config.timeouts.socialProbe || 3500;
-  const actionMs = config.timeouts.socialAction || 6000;
+  const probeMs = config.timeouts.socialProbe || 2000;
+  const actionMs = config.timeouts.socialAction || 3000;
 
   await randomDelay(
     config.delays.socialLoadQuick?.min ?? 250,
@@ -189,6 +234,7 @@ async function performSocialAction(page, action) {
     return {
       ok: false,
       skipped: true,
+      broken: true,
       reason: `Link lỗi / nội dung không khả dụng (${state.detail}) — bỏ qua nhanh`,
     };
   }
@@ -204,11 +250,52 @@ async function performSocialAction(page, action) {
     };
   }
 
-  // ready hoặc unknown: luôn thử tìm nút theo selector (không skip sớm)
+  // ready hoặc unknown: tìm nút theo vòng ngắn + re-probe (skip sớm nếu phát hiện broken)
   await humanScroll(page, config.scroll.minPx, config.scroll.maxPx);
 
   const cursor = createHumanCursor(page);
-  const el = await findElement(page, selector, actionMs);
+  const chunkMs = 750;
+  const findDeadline = Date.now() + actionMs;
+  let el = null;
+
+  while (Date.now() < findDeadline) {
+    const remaining = findDeadline - Date.now();
+    if (remaining <= 0) break;
+
+    el = await findElement(page, selector, Math.min(chunkMs, remaining));
+    if (el) break;
+
+    let mid = { kind: 'unknown' };
+    try {
+      mid = await probeSocialPageState(page, action);
+    } catch {
+      mid = { kind: 'unknown', detail: 'probe_failed' };
+    }
+
+    if (mid.kind === 'already_done') {
+      return {
+        ok: true,
+        alreadyDone: true,
+        reason: 'Đã theo dõi/thích sẵn — bỏ qua nhanh',
+      };
+    }
+    if (mid.kind === 'broken') {
+      return {
+        ok: false,
+        skipped: true,
+        broken: true,
+        reason: `Link lỗi / không khả dụng (${mid.detail}) — bỏ qua nhanh`,
+      };
+    }
+    if (mid.kind === 'blocked') {
+      return {
+        ok: false,
+        skipped: true,
+        reason: `Link lỗi / không khả dụng (${mid.detail}) — bỏ qua nhanh`,
+      };
+    }
+  }
+
   if (!el) {
     let again = { kind: 'unknown' };
     try {
@@ -224,7 +311,15 @@ async function performSocialAction(page, action) {
         reason: 'Đã theo dõi/thích sẵn — bỏ qua nhanh',
       };
     }
-    if (again.kind === 'broken' || again.kind === 'blocked') {
+    if (again.kind === 'broken') {
+      return {
+        ok: false,
+        skipped: true,
+        broken: true,
+        reason: `Link lỗi / không khả dụng (${again.detail}) — bỏ qua nhanh`,
+      };
+    }
+    if (again.kind === 'blocked') {
       return {
         ok: false,
         skipped: true,

@@ -3,19 +3,19 @@
  */
 
 const ICONS = {
-  info: 'ℹ',
-  ok: '✓',
-  warn: '⚠',
-  err: '✖',
-  boot: '▶',
-  wait: '…',
-  task: '◆',
-  coin: '◎',
-  skip: '↷',
-  round: '↻',
-  exit: '■',
-  link: '↗',
-  search: '⌕',
+  info: 'ℹ️',
+  ok: '✅',
+  warn: '🚨',
+  err: '❌',
+  boot: '🚀',
+  wait: '⏳',
+  task: '📋',
+  coin: '💰',
+  skip: '⏭️',
+  round: '🔄',
+  exit: '🛑',
+  link: '🔗',
+  search: '🔍',
 };
 
 function stamp() {

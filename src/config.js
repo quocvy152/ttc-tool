@@ -49,9 +49,15 @@ module.exports = {
       factor: 1.8,
       maxMs: 45000,
       /** Số lần bấm Tải lại tối đa trong một lần ensureTaskList */
-      maxAttempts: 5,
+      maxAttempts: 2,
     },
+    /**
+     * Số lần link FB đã theo dõi/thích sẵn hoặc link lỗi trên cùng một loại
+     * trước khi bỏ loại đó và chuyển sang loại enabled tiếp theo.
+     */
+    badTaskSwitchAfter: 10,
   },
+
 
   scroll: {
     minPx: 100,
@@ -64,9 +70,9 @@ module.exports = {
     socialTab: 12000,
     element: 15000,
     /** Probe: lỗi rõ / đã follow|like (không kết luận khi trang đang load) */
-    socialProbe: 3500,
-    /** Tìm nút Like/Follow — đủ cho profile load chậm, vẫn nhanh hơn 15s cũ */
-    socialAction: 6000,
+    socialProbe: 2000,
+    /** Tìm nút Like/Follow — tối đa ~3s; link lỗi bỏ qua sớm hơn nhờ probe */
+    socialAction: 3000,
     /** Đủ chỗ cho cooldown site + vài lần reload backoff */
     taskList: 120000,
   },
@@ -157,6 +163,14 @@ module.exports = {
        */
       follow:
         '//*[@aria-label="Theo dõi" or @aria-label="Follow"] | //span[normalize-space()="Theo dõi" or normalize-space()="Follow"]/ancestor::*[@role="button"][1] | //span[normalize-space()="Theo dõi" or normalize-space()="Follow"]/ancestor::button[1]',
+      /**
+       * Trang lỗi / không xem được nội dung — dùng trong probeSocialPageState (DOM).
+       * Heading h2 + CTA aria-label giống cách nhận diện Follow.
+       */
+      unavailableHeading:
+        '//h1[normalize-space()="Bạn hiện không xem được nội dung này" or normalize-space()="This content isn\'t available right now"] | //h2[normalize-space()="Bạn hiện không xem được nội dung này" or normalize-space()="This content isn\'t available right now"] | //*[@role="heading"][normalize-space()="Bạn hiện không xem được nội dung này"]',
+      unavailableCta:
+        '//*[@aria-label="Đi đến Bảng feed" or @aria-label="Go to Feed" or @aria-label="Go to News Feed"]',
       share: '',
       commentReady: '',
     },

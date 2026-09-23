@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const puppeteer = require('puppeteer-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 const config = require('./config');
@@ -6,6 +8,38 @@ puppeteer.use(StealthPlugin());
 
 function isBackgroundMode() {
   return Boolean(config.isBackground);
+}
+
+/**
+ * Ưu tiên Chrome hệ thống (cùng major với profile) để tránh lỗi
+ * "downgrade … Access is denied" khi Puppeteer Chrome cũ hơn mở profile
+ * đã được Chrome mới ghi (vd. 153 vs 148).
+ */
+function resolveChromeExecutable() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+    return process.env.CHROME_PATH;
+  }
+
+  const candidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA &&
+      path.join(
+        process.env.LOCALAPPDATA,
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe'
+      ),
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
 }
 
 /**
@@ -21,12 +55,18 @@ async function launchBrowser() {
     args.push('--start-maximized');
   }
 
-  const browser = await puppeteer.launch({
+  const executablePath = resolveChromeExecutable();
+  const launchOpts = {
     headless: config.headless,
     userDataDir: config.userDataDir,
     defaultViewport: background ? config.viewport : null,
     args,
-  });
+  };
+  if (executablePath) {
+    launchOpts.executablePath = executablePath;
+  }
+
+  const browser = await puppeteer.launch(launchOpts);
 
   const pages = await browser.pages();
   const page = pages[0] || (await browser.newPage());
@@ -99,4 +139,5 @@ module.exports = {
   isPageAlive,
   resolveWorkingPage,
   isBackgroundMode,
+  resolveChromeExecutable,
 };

@@ -147,7 +147,7 @@ async function clickReloadList(page, reloadSel) {
 async function ensureTaskList(page) {
   const reloadSel = config.selectors.ttc.reloadList || '#tailai';
   const backoff = config.delays.reloadBackoff || {};
-  const maxAttempts = Number(backoff.maxAttempts) || 5;
+  const maxAttempts = Number(backoff.maxAttempts) || 2;
   const deadline = Date.now() + (config.timeouts.taskList || 45000);
   let emptyReloads = 0;
   let waitedInitialAjax = false;
@@ -189,7 +189,7 @@ async function ensureTaskList(page) {
 
     if (emptyReloads >= maxAttempts) {
       log.warn(
-        `Đã tải lại ${emptyReloads}/${maxAttempts} lần vẫn trống — dừng reload (tránh spam)`
+        `Đã tải lại ${emptyReloads}/${maxAttempts} lần vẫn trống — chuyển loại nhiệm vụ`
       );
       break;
     }
@@ -205,7 +205,15 @@ async function ensureTaskList(page) {
   }
 
   const finalCount = await countTaskBoxes(page);
-  return { ok: finalCount > 0, count: finalCount, reloads: emptyReloads };
+  if (finalCount > 0) {
+    return { ok: true, count: finalCount, reloads: emptyReloads };
+  }
+  return {
+    ok: false,
+    count: 0,
+    reloads: emptyReloads,
+    reason: 'empty_after_reload',
+  };
 }
 
 /**
@@ -225,11 +233,16 @@ async function goToTaskType(page, taskType) {
   await randomDelay(config.delays.short.min, config.delays.short.max);
 
   const list = await ensureTaskList(page);
+  if (list.reason === 'empty_after_reload') {
+    log.warn(`Chưa thấy ô nhiệm vụ sau ${list.reloads || 0} lần tải lại`);
+    return { ok: false, emptyAfterReload: true, count: list.count || 0 };
+  }
   if (!list.ok) {
     log.warn(`Chưa thấy ô nhiệm vụ sau khi chờ/tải lại (count=${list.count})`);
-  } else {
-    log.ok(`Đã có ${list.count} ô nhiệm vụ trên trang`);
+    return { ok: false, count: list.count || 0 };
   }
+  log.ok(`Đã có ${list.count} ô nhiệm vụ trên trang`);
+  return { ok: true, count: list.count };
 }
 
 /**
@@ -264,6 +277,10 @@ async function hasAvailableTask(page) {
   const list = await ensureTaskList(page);
   if (list.ok) {
     return { available: true, count: list.count };
+  }
+
+  if (list.reason === 'empty_after_reload') {
+    return { available: false, reason: 'empty_after_reload', count: 0 };
   }
 
   return { available: false, reason: 'start_task_not_found', count: 0 };

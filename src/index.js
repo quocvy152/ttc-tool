@@ -44,12 +44,16 @@ async function isTtcLoginPage(page) {
 
 /**
  * Làm hết nhiệm vụ của một loại.
- * @returns {Promise<{ successCount: number, page: import('puppeteer').Page }>}
+ * @returns {Promise<{ successCount: number, hadTasks: boolean, page: import('puppeteer').Page, switchedDueToBadTasks?: boolean, switchedDueToEmptyList?: boolean }>}
  */
 async function processTaskType(browser, ttcPage, taskType) {
   let page = await resolveWorkingPage(browser, ttcPage);
   let successCount = 0;
   let hadTasks = false;
+  let switchedDueToBadTasks = false;
+  let switchedDueToEmptyList = false;
+  const badThreshold = Number(config.delays.badTaskSwitchAfter) || 10;
+  let badHits = 0;
 
   if (taskType.action === 'skip') {
     log.skip(`Bỏ qua loại "${taskType.name}" (action=skip)`);
@@ -63,13 +67,35 @@ async function processTaskType(browser, ttcPage, taskType) {
 
   try {
     page = await resolveWorkingPage(browser, page);
-    await ttc.goToTaskType(page, taskType);
+    const opened = await ttc.goToTaskType(page, taskType);
+    if (opened?.emptyAfterReload) {
+      log.warn(
+        `Hết nhiệm vụ sau tải lại trên "${taskType.name}" → chuyển loại tiếp theo`
+      );
+      return {
+        successCount: 0,
+        hadTasks: false,
+        page,
+        switchedDueToEmptyList: true,
+      };
+    }
   } catch (err) {
     if (isDetachedError(err)) {
       log.warn(`Tab TTC bị detach — đang tạo lại rồi mở "${taskType.name}"`);
       page = await resolveWorkingPage(browser, null);
       try {
-        await ttc.goToTaskType(page, taskType);
+        const opened = await ttc.goToTaskType(page, taskType);
+        if (opened?.emptyAfterReload) {
+          log.warn(
+            `Hết nhiệm vụ sau tải lại trên "${taskType.name}" → chuyển loại tiếp theo`
+          );
+          return {
+            successCount: 0,
+            hadTasks: false,
+            page,
+            switchedDueToEmptyList: true,
+          };
+        }
       } catch (err2) {
         log.err(`Không mở được "${taskType.name}": ${err2.message}`);
         return { successCount: 0, hadTasks: false, page };
@@ -96,37 +122,46 @@ async function processTaskType(browser, ttcPage, taskType) {
   const maxPerType = batchAll ? Math.max(50, batchMin * 3) : 50;
   let emptyStreak = 0;
 
+  async function claimBatchIfReady() {
+    if (!(batchAll && batchFollows > 0)) return;
+    if (batchFollows >= batchMin) {
+      try {
+        log.wait(`TDCV đủ ${batchFollows} follow · bấm Nhận Tất Cả Xu…`);
+        await ttc.claimAllReward(page);
+        successCount += 1;
+        log.coin(
+          `Nhận Tất Cả Xu xong · ${batchFollows} follow · "${taskType.name}"`
+        );
+        batchFollows = 0;
+        ttc.resetVipSession();
+      } catch (e) {
+        log.warn(`Nhận Tất Cả Xu thất bại: ${e.message}`);
+      }
+    } else {
+      log.warn(
+        `TDCV chỉ follow được ${batchFollows}/${batchMin} — chưa đủ để Nhận Tất Cả, bỏ qua claim`
+      );
+    }
+  }
+
   for (let i = 0; i < maxPerType; i += 1) {
     try {
       page = await resolveWorkingPage(browser, page);
 
       const check = await ttc.hasAvailableTask(page);
       if (!check.available) {
+        if (check.reason === 'empty_after_reload') {
+          await claimBatchIfReady();
+          log.warn(
+            `Hết nhiệm vụ sau tải lại trên "${taskType.name}" → chuyển loại tiếp theo`
+          );
+          switchedDueToEmptyList = true;
+          break;
+        }
+
         emptyStreak += 1;
         if (emptyStreak >= 2) {
-          // TDCV: hết list — nhận tất cả nếu đã đủ batch
-          if (batchAll && batchFollows > 0) {
-            if (batchFollows >= batchMin) {
-              try {
-                log.wait(
-                  `TDCV đủ ${batchFollows} follow · bấm Nhận Tất Cả Xu…`
-                );
-                await ttc.claimAllReward(page);
-                successCount += 1;
-                log.coin(
-                  `Nhận Tất Cả Xu xong · ${batchFollows} follow · "${taskType.name}"`
-                );
-                batchFollows = 0;
-                ttc.resetVipSession();
-              } catch (e) {
-                log.warn(`Nhận Tất Cả Xu thất bại: ${e.message}`);
-              }
-            } else {
-              log.warn(
-                `TDCV chỉ follow được ${batchFollows}/${batchMin} — chưa đủ để Nhận Tất Cả, bỏ qua claim`
-              );
-            }
-          }
+          await claimBatchIfReady();
 
           if (check.reason === 'missing_selector') {
             log.warn(`"${taskType.name}": thiếu selectors.ttc.startTask trong config`);
@@ -184,6 +219,14 @@ async function processTaskType(browser, ttcPage, taskType) {
       page = await resolveWorkingPage(browser, page);
       await safeBringToFront(page);
 
+      if (result.alreadyDone || result.broken) {
+        badHits += 1;
+        const kind = result.alreadyDone ? 'đã follow/thích sẵn' : 'link lỗi';
+        log.warn(
+          `${kind} · ${badHits}/${badThreshold} trên "${taskType.name}"`
+        );
+      }
+
       if (result.skipped) {
         log.skip(`Job #${jobNo} bỏ qua · ${result.reason}`);
         if (!batchAll) {
@@ -192,6 +235,14 @@ async function processTaskType(browser, ttcPage, taskType) {
           } catch (e) {
             log.warn(`Claim thất bại: ${e.message}`);
           }
+        }
+        if (badHits >= badThreshold) {
+          await claimBatchIfReady();
+          log.warn(
+            `Bad link/đã follow ≥${badThreshold} trên "${taskType.name}" → chuyển loại tiếp theo`
+          );
+          switchedDueToBadTasks = true;
+          break;
         }
         continue;
       }
@@ -237,6 +288,15 @@ async function processTaskType(browser, ttcPage, taskType) {
             log.warn(`Đã ${taskType.action} FB nhưng claim lỗi: ${e.message}`);
           }
         }
+
+        if (badHits >= badThreshold) {
+          await claimBatchIfReady();
+          log.warn(
+            `Bad link/đã follow ≥${badThreshold} trên "${taskType.name}" → chuyển loại tiếp theo`
+          );
+          switchedDueToBadTasks = true;
+          break;
+        }
       }
     } catch (err) {
       log.err(`Lỗi khi làm "${taskType.name}": ${err.message}`);
@@ -264,8 +324,13 @@ async function processTaskType(browser, ttcPage, taskType) {
     }
   }
 
-  // Kết phiên loại: còn follow dở batch
-  if (batchAll && batchFollows > 0) {
+  // Kết phiên loại: còn follow dở batch (đã claim trong vòng lặp nếu switch sớm)
+  if (
+    !switchedDueToBadTasks &&
+    !switchedDueToEmptyList &&
+    batchAll &&
+    batchFollows > 0
+  ) {
     if (batchFollows >= batchMin) {
       try {
         log.wait(`TDCV cuối loại · ${batchFollows} follow · Nhận Tất Cả Xu…`);
@@ -282,7 +347,13 @@ async function processTaskType(browser, ttcPage, taskType) {
     }
   }
 
-  return { successCount, hadTasks, page };
+  return {
+    successCount,
+    hadTasks,
+    page,
+    switchedDueToBadTasks,
+    switchedDueToEmptyList,
+  };
 }
 
 async function waitForManualLogin(browser, page) {
@@ -415,12 +486,23 @@ async function main() {
       ttcPage = await resolveWorkingPage(browser, ttcPage);
       log.round(`Vòng #${roundIndex} bắt đầu`);
 
-      for (const taskType of types) {
+      for (let typeIndex = 0; typeIndex < types.length; typeIndex += 1) {
+        const taskType = types[typeIndex];
         try {
           const result = await processTaskType(browser, ttcPage, taskType);
           ttcPage = result.page;
           roundTotal += result.successCount;
           if (result.hadTasks) roundHadAnyTask = true;
+          if (result.switchedDueToBadTasks || result.switchedDueToEmptyList) {
+            const next = types[(typeIndex + 1) % types.length];
+            if (typeIndex + 1 >= types.length) {
+              log.info(
+                `Đã hết danh sách loại — vòng sau quay lại "${next.name}"`
+              );
+            } else {
+              log.info(`Chuyển sang loại tiếp theo: "${next.name}"`);
+            }
+          }
         } catch (err) {
           log.err(`Lỗi nghiêm trọng "${taskType.name}": ${err.message}`);
           ttcPage = await resolveWorkingPage(browser, null);
