@@ -5,7 +5,9 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "start:bg": "TTC_BACKGROUND=1 node src/index.js"
+    "start:ui": "node src/index.js",
+    "start:bg": "node -e \"process.env.TTC_BACKGROUND='1';require('./src/index.js')\"",
+    "test": "node --test test"
   },
   "engines": {
     "node": ">=18"

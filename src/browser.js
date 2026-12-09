@@ -44,9 +44,12 @@ function resolveChromeExecutable() {
 
 /**
  * Khởi tạo Chromium/Chrome với stealth + userDataDir (profile bền vững).
+ * Cookie/session TTC + Facebook nằm trong chrome-profile và sống qua các lần Ctrl+C.
  */
 async function launchBrowser() {
   const background = isBackgroundMode();
+  fs.mkdirSync(config.userDataDir, { recursive: true });
+
   const args = [
     '--no-sandbox',
     '--disable-blink-features=AutomationControlled',

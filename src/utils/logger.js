@@ -1,6 +1,9 @@
 /**
  * Logger terminal — timestamp + icon theo mức độ.
+ * Mỗi dòng log cũng emit qua event-bus topic `log`.
  */
+
+const bus = require('../events/eventBus');
 
 const ICONS = {
   info: 'ℹ️',
@@ -22,8 +25,17 @@ function stamp() {
   return new Date().toLocaleTimeString('vi-VN', { hour12: false });
 }
 
-function line(icon, message) {
+function emitLog(level, message) {
+  bus.emit('log', {
+    ts: Date.now(),
+    level,
+    message: String(message),
+  });
+}
+
+function line(level, icon, message) {
   console.log(`  ${stamp()}  ${icon}  ${message}`);
+  emitLog(level, message);
 }
 
 function banner(title) {
@@ -44,51 +56,51 @@ function divider(label = '') {
 }
 
 function info(msg) {
-  line(ICONS.info, msg);
+  line('info', ICONS.info, msg);
 }
 
 function ok(msg) {
-  line(ICONS.ok, msg);
+  line('ok', ICONS.ok, msg);
 }
 
 function warn(msg) {
-  line(ICONS.warn, msg);
+  line('warn', ICONS.warn, msg);
 }
 
 function err(msg) {
-  line(ICONS.err, msg);
+  line('err', ICONS.err, msg);
 }
 
 function boot(msg) {
-  line(ICONS.boot, msg);
+  line('boot', ICONS.boot, msg);
 }
 
 function wait(msg) {
-  line(ICONS.wait, msg);
+  line('wait', ICONS.wait, msg);
 }
 
 function task(msg) {
-  line(ICONS.task, msg);
+  line('task', ICONS.task, msg);
 }
 
 function coin(msg) {
-  line(ICONS.coin, msg);
+  line('coin', ICONS.coin, msg);
 }
 
 function skip(msg) {
-  line(ICONS.skip, msg);
+  line('skip', ICONS.skip, msg);
 }
 
 function round(msg) {
-  line(ICONS.round, msg);
+  line('round', ICONS.round, msg);
 }
 
 function exit(msg) {
-  line(ICONS.exit, msg);
+  line('exit', ICONS.exit, msg);
 }
 
 function search(msg) {
-  line(ICONS.search, msg);
+  line('search', ICONS.search, msg);
 }
 
 module.exports = {

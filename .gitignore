@@ -3,3 +3,6 @@ chrome-profile/
 .env
 .DS_Store
 *.log
+
+.agents/skills
+.cursor/skills

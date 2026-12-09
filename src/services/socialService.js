@@ -14,6 +14,7 @@ function selectorForAction(action) {
   const fb = config.selectors.facebook;
   switch (action) {
     case 'like':
+    case 'like_page':
       return fb.like;
     case 'follow':
       return fb.follow;
@@ -111,6 +112,12 @@ async function probeSocialPageState(page, action) {
       /^Đang theo dõi\s+\S/i.test(label) ||
       /^Following\s+\S/i.test(label);
 
+    /** "Thêm bạn bè" / "Add Friend" (+ optional tên) — fallback CTA trên profile không có Follow */
+    const isAddFriendCta = (label) =>
+      /^(Thêm bạn bè|Add friend)$/i.test(label) ||
+      /^Thêm bạn bè\s+\S/i.test(label) ||
+      /^Add friend\s+\S/i.test(label);
+
     const isLikeCta = (label) =>
       /^(Thích|Like)$/i.test(label) ||
       /Yêu thích/i.test(label);
@@ -120,24 +127,42 @@ async function probeSocialPageState(page, action) {
 
     if (act === 'follow') {
       const hasFollow = ariaLabels.some(isFollowCta);
+      const hasAddFriend = ariaLabels.some(isAddFriendCta);
       const hasFollowing = ariaLabels.some(isFollowingCta);
 
       // Có nút Follow → luôn ưu tiên làm (không bị gợi ý "Following" làm nhiễu)
       if (hasFollow) {
         return { kind: 'ready', detail: 'follow_visible' };
       }
-      // Chỉ coi đã follow khi có Following và tuyệt đối không còn Follow
-      if (hasFollowing && !hasFollow) {
+      // Profile chỉ có Thêm bạn bè → vẫn ready (fallback click)
+      if (hasAddFriend) {
+        return { kind: 'ready', detail: 'add_friend_visible' };
+      }
+      // Chỉ coi đã follow khi có Following và tuyệt đối không còn Follow / Add Friend
+      if (hasFollowing && !hasFollow && !hasAddFriend) {
         return { kind: 'already_done', detail: 'already_following' };
       }
     }
 
-    if (act === 'like') {
+    if (act === 'like' || act === 'like_page') {
       const hasLike = ariaLabels.some(isLikeCta);
       const hasUnlike = ariaLabels.some(isUnlikeCta);
       if (hasLike) {
         return { kind: 'ready', detail: 'like_visible' };
       }
+
+      // Like page chéo: một số Page chỉ còn nút Theo dõi thay vì Thích
+      if (act === 'like_page') {
+        const hasFollow = ariaLabels.some(isFollowCta);
+        const hasFollowing = ariaLabels.some(isFollowingCta);
+        if (hasFollow) {
+          return { kind: 'ready', detail: 'follow_visible' };
+        }
+        if (hasFollowing && !hasFollow) {
+          return { kind: 'already_done', detail: 'already_following' };
+        }
+      }
+
       if (hasUnlike && !hasLike) {
         return { kind: 'already_done', detail: 'already_liked' };
       }
@@ -175,7 +200,8 @@ async function waitForSocialProbe(page, action, timeoutMs) {
 /**
  * Thực hiện tương tác trên tab Facebook.
  * Ưu tiên tìm + click nút thật; chỉ skip nhanh khi chắc chắn lỗi / đã làm.
- * @returns {{ ok: boolean, skipped?: boolean, alreadyDone?: boolean, reason?: string }}
+ * @returns {{ ok: boolean, clicked?: boolean, skipped?: boolean, alreadyDone?: boolean, broken?: boolean, reason?: string }}
+ * `clicked: true` chỉ khi tìm thấy nút action và bấm được — dùng cho stats “Thành công”.
  */
 async function performSocialAction(page, action) {
   if (action === 'skip') {
@@ -202,6 +228,21 @@ async function performSocialAction(page, action) {
       reason: `Chưa điền selector Facebook cho action "${action}" trong config.js`,
     };
   }
+
+  /**
+   * Follow: thử Theo dõi trước, rồi Thêm bạn bè.
+   * Like page: thử Thích trước, rồi Theo dõi (cùng tính thành công nhiệm vụ).
+   */
+  const findSelectors =
+    action === 'follow'
+      ? [selector, config.selectors.facebook.addFriend].filter(
+          (s) => s && String(s).trim()
+        )
+      : action === 'like_page'
+        ? [selector, config.selectors.facebook.follow].filter(
+            (s) => s && String(s).trim()
+          )
+        : [selector];
 
   const probeMs = config.timeouts.socialProbe || 2000;
   const actionMs = config.timeouts.socialAction || 3000;
@@ -262,7 +303,15 @@ async function performSocialAction(page, action) {
     const remaining = findDeadline - Date.now();
     if (remaining <= 0) break;
 
-    el = await findElement(page, selector, Math.min(chunkMs, remaining));
+    const perTry = Math.min(
+      chunkMs,
+      Math.max(80, Math.floor(remaining / findSelectors.length))
+    );
+
+    for (let i = 0; i < findSelectors.length; i += 1) {
+      el = await findElement(page, findSelectors[i], perTry);
+      if (el) break;
+    }
     if (el) break;
 
     let mid = { kind: 'unknown' };
@@ -330,7 +379,12 @@ async function performSocialAction(page, action) {
     return {
       ok: false,
       skipped: true,
-      reason: `Không thấy nút "${action}" sau ${actionMs}ms — bỏ qua`,
+      reason:
+        action === 'follow'
+          ? `Không thấy nút Theo dõi / Thêm bạn bè sau ${actionMs}ms — bỏ qua`
+          : action === 'like_page'
+            ? `Không thấy nút Thích / Theo dõi sau ${actionMs}ms — bỏ qua`
+            : `Không thấy nút "${action}" sau ${actionMs}ms — bỏ qua`,
     };
   }
 
@@ -342,6 +396,7 @@ async function performSocialAction(page, action) {
     } catch {
       return {
         ok: false,
+        clicked: false,
         skipped: true,
         reason: `Click "${action}" thất bại: ${err.message}`,
       };
@@ -353,7 +408,8 @@ async function performSocialAction(page, action) {
     config.delays.afterSocialClick.max
   );
 
-  return { ok: true };
+  // Thành công thật: đã tìm thấy nút và bấm được
+  return { ok: true, clicked: true };
 }
 
 /**

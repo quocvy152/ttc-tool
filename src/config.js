@@ -99,7 +99,8 @@ module.exports = {
     {
       name: 'like_pagecheo',
       url: 'https://tuongtaccheo.com/kiemtien/likepagecheo',
-      action: 'like',
+      /** Page FB: ưu tiên Thích, fallback Theo dõi (một số page chỉ còn Follow). */
+      action: 'like_page',
       enabled: true,
     },
     {
@@ -163,6 +164,12 @@ module.exports = {
        */
       follow:
         '//*[@aria-label="Theo dõi" or @aria-label="Follow"] | //span[normalize-space()="Theo dõi" or normalize-space()="Follow"]/ancestor::*[@role="button"][1] | //span[normalize-space()="Theo dõi" or normalize-space()="Follow"]/ancestor::button[1]',
+      /**
+       * Fallback khi trang cá nhân không có Theo dõi (chỉ có Thêm bạn bè).
+       * Dùng sau follow trong performSocialAction — vẫn tính thành công nhiệm vụ Theo dõi.
+       */
+      addFriend:
+        '//*[@aria-label="Thêm bạn bè" or @aria-label="Add friend" or @aria-label="Add Friend"] | //span[normalize-space()="Thêm bạn bè" or normalize-space()="Add friend" or normalize-space()="Add Friend"]/ancestor::*[@role="button"][1] | //span[normalize-space()="Thêm bạn bè" or normalize-space()="Add friend" or normalize-space()="Add Friend"]/ancestor::button[1]',
       /**
        * Trang lỗi / không xem được nội dung — dùng trong probeSocialPageState (DOM).
        * Heading h2 + CTA aria-label giống cách nhận diện Follow.

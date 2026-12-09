@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TTC Ops</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1>TTC Ops</h1>
+            <p class="tagline">Theo dõi &amp; điều khiển bot tuongtaccheo</p>
+          </div>
+        </div>
+        <div class="status-block">
+          <span class="status-label">Trạng thái</span>
+          <span id="run-state" class="status-pill" data-state="idle">idle</span>
+        </div>
+      </header>
+
+      <section class="controls" aria-label="Điều khiển">
+        <button type="button" id="btn-start" class="btn btn-accent">Start</button>
+        <button type="button" id="btn-pause" class="btn" disabled>Pause</button>
+        <button type="button" id="btn-continue" class="btn" disabled>Continue</button>
+        <p id="control-hint" class="hint" role="status"></p>
+      </section>
+
+      <div class="workspace">
+        <aside class="nicks-panel" aria-label="Nick Facebook">
+          <div class="nicks-toolbar">
+            <div>
+              <h2>Nick</h2>
+              <p id="nicks-meta" class="nicks-meta" role="status" aria-atomic="true">
+                Chưa tải list
+              </p>
+            </div>
+            <button
+              type="button"
+              id="btn-refresh-nicks"
+              class="btn btn-ghost btn-icon"
+              disabled
+              aria-label="Làm mới danh sách nick"
+              title="Làm mới list"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M4 4v6h6M20 20v-6h-6M5 13a7 7 0 0 0 12.2 3.8L20 14M4 10l2.8-2.8A7 7 0 0 1 19 11"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <ul id="nick-list" class="nick-list" role="list"></ul>
+        </aside>
+
+        <div class="main-col">
+          <section class="metrics" aria-label="Thống kê phiên">
+            <article class="metric">
+              <span class="metric-label">Đã thực hiện</span>
+              <span id="stat-started" class="metric-value">0</span>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Click OK</span>
+              <span
+                id="stat-ok"
+                class="metric-value metric-ok"
+                title="Tìm thấy nút và bấm được"
+                >0</span
+              >
+            </article>
+            <article class="metric">
+              <span class="metric-label">Thất bại</span>
+              <span id="stat-fail" class="metric-value metric-err">0</span>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Bỏ qua</span>
+              <span id="stat-skip" class="metric-value">0</span>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Cảnh báo</span>
+              <span id="stat-warn" class="metric-value metric-warn">0</span>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Xu (claim)</span>
+              <span id="stat-xu" class="metric-value metric-accent">0</span>
+            </article>
+          </section>
+
+          <section class="log-panel" aria-label="Nhật ký">
+            <div class="log-toolbar">
+              <h2>Log</h2>
+              <div class="filters" role="group" aria-label="Lọc mức log">
+                <button type="button" class="chip is-active" data-filter="all">All</button>
+                <button type="button" class="chip" data-filter="ok">ok</button>
+                <button type="button" class="chip" data-filter="warn">warn</button>
+                <button type="button" class="chip" data-filter="err">err</button>
+                <button type="button" class="chip" data-filter="info">info</button>
+                <button type="button" class="chip" data-filter="wait">wait</button>
+              </div>
+              <button type="button" id="btn-clear" class="btn btn-ghost">Xóa feed</button>
+            </div>
+            <div
+              id="log-feed"
+              class="log-feed"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            ></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>
